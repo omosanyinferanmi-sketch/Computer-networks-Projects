@@ -1,4 +1,5 @@
 import importlib
+import socket
 import unittest
 from unittest.mock import patch
 
@@ -51,21 +52,57 @@ class FakeTransport:
 
 
 class ClientTests(unittest.TestCase):
-    def test_import_does_not_send_packet(self):
+    def test_import_does_not_open_socket(self):
         try:
-            with patch("scapy.all.srp1") as send:
+            with patch("dhcp_client.client.socket.socket") as create_socket:
                 importlib.reload(client_module)
-                send.assert_not_called()
+                create_socket.assert_not_called()
         finally:
             importlib.reload(client_module)
 
-    def test_send_discover_sends_only_when_explicitly_called(self):
+    def test_udp_transport_broadcasts_bootp_payload_and_decodes_response(self):
         packet = create_discover_packet(CLIENT_MAC, XID)
-        with patch("dhcp_client.client.srp1", return_value=None) as send:
-            response = client_module.send_discover(packet, timeout=2)
+        reply = make_reply("offer")
+        with patch("dhcp_client.client.socket.socket") as socket_factory:
+            sock = socket_factory.return_value.__enter__.return_value
+            sock.recvfrom.return_value = (bytes(reply[BOOTP]), ("192.0.2.1", 67))
+
+            response = client_module.UdpDhcpTransport().exchange(packet, timeout=2)
+
+        socket_factory.assert_called_once_with(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.setsockopt.assert_called_once_with(
+            socket.SOL_SOCKET,
+            socket.SO_BROADCAST,
+            1,
+        )
+        sock.settimeout.assert_called_once_with(2)
+        sock.bind.assert_called_once_with(("0.0.0.0", 68))
+        sock.sendto.assert_called_once_with(
+            bytes(packet[BOOTP]),
+            ("255.255.255.255", 67),
+        )
+        self.assertTrue(response.haslayer(BOOTP))
+        self.assertTrue(response.haslayer(DHCP))
+        self.assertEqual(response[DHCP].options[0], ("message-type", 2))
+
+    def test_udp_transport_returns_none_on_socket_timeout(self):
+        packet = create_discover_packet(CLIENT_MAC, XID)
+        with patch("dhcp_client.client.socket.socket") as socket_factory:
+            sock = socket_factory.return_value.__enter__.return_value
+            sock.recvfrom.side_effect = socket.timeout
+
+            response = client_module.UdpDhcpTransport().exchange(packet, timeout=1)
 
         self.assertIsNone(response)
-        send.assert_called_once_with(packet, timeout=2, verbose=0)
+
+    def test_udp_transport_rejects_nonpositive_timeout(self):
+        packet = create_discover_packet(CLIENT_MAC, XID)
+        for timeout in (0, -1):
+            with self.subTest(timeout=timeout), self.assertRaisesRegex(
+                ValueError,
+                "timeout must be positive",
+            ):
+                client_module.UdpDhcpTransport().exchange(packet, timeout)
 
     def test_dora_success_uses_offer_in_request_and_returns_lease(self):
         transport = FakeTransport(make_reply("offer"), make_reply("ack"))

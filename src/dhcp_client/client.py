@@ -1,8 +1,9 @@
 import secrets
+import socket
 from enum import Enum, auto
 from typing import Protocol
 
-from scapy.all import Packet, conf, srp1
+from scapy.all import BOOTP, DHCP, Packet, UDP
 
 from .packet import (
     DhcpLeaseInfo,
@@ -26,15 +27,32 @@ class DhcpTransport(Protocol):
         """Send one DHCP message and wait for its response."""
 
 
-# This class implements the transport layer for the DHCP client using Scapy.
-class ScapyTransport:
+class UdpDhcpTransport:
+    """Send and receive DHCP payloads over UDP sockets."""
+
     def exchange(self, packet: Packet, timeout: float) -> Packet | None:
-        previous_check_ipaddr = conf.checkIPaddr
-        try:
-            conf.checkIPaddr = False
-            return srp1(packet, timeout=timeout, verbose=0)
-        finally:
-            conf.checkIPaddr = previous_check_ipaddr
+        if not packet.haslayer(BOOTP) or not packet.haslayer(DHCP):
+            raise ValueError("DHCP packet must contain BOOTP and DHCP layers")
+        if not packet.haslayer(UDP):
+            raise ValueError("DHCP packet must contain a UDP layer")
+        if packet[UDP].sport != 68 or packet[UDP].dport != 67:
+            raise ValueError("DHCP packet must use UDP source port 68 and destination port 67")
+        if timeout <= 0:
+            raise ValueError("timeout must be positive")
+
+        payload = bytes(packet[BOOTP])
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+            sock.settimeout(timeout)
+            sock.bind(("0.0.0.0", 68))
+            sock.sendto(payload, ("255.255.255.255", 67))
+
+            try:
+                response_data, _address = sock.recvfrom(65535)
+            except socket.timeout:
+                return None
+
+        return BOOTP(response_data)
 
 
 class DhcpState(Enum):
@@ -115,13 +133,13 @@ class DhcpClient:
 
 
 def send_discover(packet: Packet, timeout: float = 5) -> Packet | None:
-    return ScapyTransport().exchange(packet, timeout)
+    return UdpDhcpTransport().exchange(packet, timeout)
 
 
 def main() -> None:
     client_mac = random_mac()
     xid = secrets.randbits(32)
-    client = DhcpClient(ScapyTransport(), client_mac, xid)
+    client = DhcpClient(UdpDhcpTransport(), client_mac, xid)
 
     print(f"Starting simulator with MAC address: {client_mac}")
 
