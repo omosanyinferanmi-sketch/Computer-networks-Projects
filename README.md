@@ -19,8 +19,8 @@ network settings to the host computer.
   broadcast address `255.255.255.255` on server port 67.
 - The client does not configure the host's address, routes, or DNS settings.
 
-The current packet, state-machine, and mocked UDP transport implementation has
-22 passing unit tests
+The current packet, state-machine, mocked UDP transport, and in-memory DHCP
+server implementation has 26 passing unit tests
 covering Discover/Request construction, valid Offer/ACK responses, invalid and
 mismatched responses, DORA success, timeout, and NAK behavior. These tests do
 not send DHCP traffic.
@@ -32,9 +32,11 @@ Project Scope/             Assignment brief and implementation plan
 src/dhcp_client/
   client.py                Client state machine and UDP broadcast transport
   packet.py                DHCP packet construction and reply validation
+  server.py                In-memory mock server for offline DORA tests
 tests/
   test_client.py           Fake-transport state-machine tests
   test_packet.py           Offline packet construction and parsing tests
+  test_server.py           In-memory server/client DORA tests
 pyproject.toml             Package metadata and Scapy dependency
 ```
 
@@ -60,6 +62,10 @@ program from binding to it. Confirm the course's raw-socket requirement
 separately: this transport uses `SOCK_DGRAM`, not `SOCK_RAW`. Do not treat it as
 a validated or portable live-demo solution until tested in the intended
 authorized lab environment.
+
+`src/dhcp_client/server.py` contains an in-memory mock responder used by
+offline tests. It does not open a socket or transmit packets, so Wireshark will
+not capture its simulated exchanges.
 
 The current `client.py` main guard starts the live exchange when the module is
 run directly. Until the opt-in command-line flow is implemented, do not run it
