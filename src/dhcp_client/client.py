@@ -1,7 +1,8 @@
 import secrets
 import socket
 from enum import Enum, auto
-from typing import Protocol
+from types import TracebackType
+from typing import Callable, Protocol
 
 from scapy.all import BOOTP, DHCP, Packet, UDP
 
@@ -27,8 +28,35 @@ class DhcpTransport(Protocol):
         """Send one DHCP message and wait for its response."""
 
 
+class DatagramSocket(Protocol):
+    def setsockopt(self, level: int, option: int, value: int) -> None: ...
+
+    def settimeout(self, timeout: float | None) -> None: ...
+
+    def bind(self, address: tuple[str, int]) -> None: ...
+
+    def sendto(self, data: bytes, address: tuple[str, int]) -> int: ...
+
+    def recvfrom(self, buffer_size: int) -> tuple[bytes, tuple[str, int]]: ...
+
+    def __enter__(self) -> "DatagramSocket": ...
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
+
+
 class UdpDhcpTransport:
     """Send and receive DHCP payloads over UDP sockets."""
+
+    def __init__(
+        self,
+        socket_factory: Callable[[int, int], DatagramSocket] | None = None,
+    ) -> None:
+        self.socket_factory = socket_factory or socket.socket
 
     def exchange(self, packet: Packet, timeout: float) -> Packet | None:
         if not packet.haslayer(BOOTP) or not packet.haslayer(DHCP):
@@ -41,7 +69,7 @@ class UdpDhcpTransport:
             raise ValueError("timeout must be positive")
 
         payload = bytes(packet[BOOTP])
-        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        with self.socket_factory(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             sock.settimeout(timeout)
             sock.bind(("0.0.0.0", 68))

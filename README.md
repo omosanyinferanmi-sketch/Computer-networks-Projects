@@ -17,13 +17,17 @@ network settings to the host computer.
   supports offline DORA tests; the live adapter sends BOOTP/DHCP payloads over
   an IPv4 UDP socket with `SO_BROADCAST`, bound to client port 68 and sent to
   broadcast address `255.255.255.255` on server port 67.
+- The in-memory mock server allocates addresses from a configurable pool,
+  tracks pending offers and leases by client MAC, and reuses addresses after
+  offer or lease expiration. Its records exist only for the lifetime of the
+  server object.
 - The client does not configure the host's address, routes, or DNS settings.
 
-The current packet, state-machine, mocked UDP transport, and in-memory DHCP
-server implementation has 26 passing unit tests
-covering Discover/Request construction, valid Offer/ACK responses, invalid and
-mismatched responses, DORA success, timeout, and NAK behavior. These tests do
-not send DHCP traffic.
+The current packet, state-machine, UDP transport, and mock-server implementation
+has 36 passing unit tests covering packet construction, valid and invalid
+replies, DORA success, timeout/NAK behavior, pool allocation, pool exhaustion,
+and offer/lease expiration. The isolated mock-client demo uses UDP on localhost
+only; it does not send DHCP traffic onto the network.
 
 ## Project layout
 
@@ -31,10 +35,13 @@ not send DHCP traffic.
 Project Scope/             Assignment brief and implementation plan
 src/dhcp_client/
   client.py                Client state machine and UDP broadcast transport
+  mock_client.py           Terminal client with pool-full retry behavior
+  mock_server.py           Localhost-only UDP mock-server runner
   packet.py                DHCP packet construction and reply validation
   server.py                In-memory mock server for offline DORA tests
 tests/
   test_client.py           Fake-transport state-machine tests
+  test_mock_client.py      Localhost mock client/server tests
   test_packet.py           Offline packet construction and parsing tests
   test_server.py           In-memory server/client DORA tests
 pyproject.toml             Package metadata and Scapy dependency
@@ -51,6 +58,41 @@ python -m pip install -e .
 python -m unittest discover -s tests -v
 ```
 
+Run the mock-server demo in two PowerShell terminals. In terminal 1, start the
+server:
+
+```powershell
+python -m dhcp_client.mock_server --lease-time 30 --pool 192.0.2.10 192.0.2.11 192.0.2.12
+```
+
+Start exactly one server and leave that terminal running. On Windows, it
+exclusively reserves its localhost UDP port so a second server cannot silently
+share the port with a separate lease table. If another instance already owns
+the port, startup reports an error; stop the old instance with Ctrl+C before
+starting a replacement.
+
+In terminal 2, run a client:
+
+```powershell
+python -m dhcp_client.mock_client
+```
+
+Run the client in another terminal while the first lease is active. Each run
+uses a newly generated client MAC address, and the single running server will
+retain the first lease and assign another free pool address.
+If the pool is exhausted, the client reports that all addresses are in use
+and retries until a lease expires. Stop the server with Ctrl+C; all lease
+records are then cleared.
+
+The client and server use real UDP sockets restricted to `127.0.0.1`; this is a
+local simulation, not a DHCP broadcast. The local demo uses an ephemeral client
+port and a configurable server port (default 6767) so it does not claim
+standard DHCP ports 68/67 or interfere with the computer's DHCP service.
+Because traffic is loopback-only, capture on the Npcap loopback adapter if you
+need to inspect these local test datagrams. Since the ports are nonstandard,
+Wireshark may display them as UDP rather than decode them as DHCP. This demo
+does not validate live DHCP or `SOCK_RAW`.
+
 ## Live networking status and safety
 
 The DORA state machine and UDP broadcast transport are implemented and tested
@@ -63,9 +105,10 @@ separately: this transport uses `SOCK_DGRAM`, not `SOCK_RAW`. Do not treat it as
 a validated or portable live-demo solution until tested in the intended
 authorized lab environment.
 
-`src/dhcp_client/server.py` contains an in-memory mock responder used by
-offline tests. It does not open a socket or transmit packets, so Wireshark will
-not capture its simulated exchanges.
+`src/dhcp_client/server.py` contains the in-memory address-pool/lease logic.
+`src/dhcp_client/mock_server.py` exposes it through localhost UDP for the
+terminal demo. The server is deliberately restricted to `127.0.0.1`; do not
+change it to listen on a network interface or broadcast domain.
 
 The current `client.py` main guard starts the live exchange when the module is
 run directly. Until the opt-in command-line flow is implemented, do not run it

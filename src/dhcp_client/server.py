@@ -1,18 +1,65 @@
+import time
+from dataclasses import dataclass
+from ipaddress import IPv4Address
+from typing import Callable
+
 from scapy.all import BOOTP, DHCP, Packet
 
 
+@dataclass(frozen=True)
+class _Offer:
+    address: str
+    expires_at: float
+
+
+@dataclass(frozen=True)
+class _Lease:
+    address: str
+    expires_at: float
+
+
 class MockDhcpServer:
-    """Generate DHCP replies in memory for offline client tests."""
+    """Manage a temporary DHCP address pool in memory for offline tests."""
 
     def __init__(
         self,
         server_id: str = "192.0.2.1",
-        offered_address: str = "192.0.2.10",
-        lease_time: int = 3600,
+        address_pool: tuple[str, ...] = (
+            "192.0.2.10",
+            "192.0.2.11",
+            "192.0.2.12",
+        ),
+        lease_time: int = 30,
+        offer_timeout: float = 60,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self.server_id = server_id
-        self.offered_address = offered_address
+        self.server_id = str(IPv4Address(server_id))
+        if lease_time <= 0:
+            raise ValueError("lease_time must be positive")
+        if offer_timeout <= 0:
+            raise ValueError("offer_timeout must be positive")
+        if not address_pool:
+            raise ValueError("address_pool must contain at least one address")
+
+        normalized_pool = tuple(str(IPv4Address(address)) for address in address_pool)
+        if len(set(normalized_pool)) != len(normalized_pool):
+            raise ValueError("address_pool must not contain duplicate addresses")
+        if self.server_id in normalized_pool:
+            raise ValueError("address_pool must not contain the server identifier")
+        if any(
+            IPv4Address(address).is_unspecified
+            or IPv4Address(address).is_multicast
+            or IPv4Address(address) == IPv4Address("255.255.255.255")
+            for address in normalized_pool
+        ):
+            raise ValueError("address_pool contains an unusable IPv4 address")
+
+        self.address_pool = normalized_pool
         self.lease_time = lease_time
+        self.offer_timeout = offer_timeout
+        self._clock = clock
+        self._offers: dict[tuple[bytes, int], _Offer] = {}
+        self._leases: dict[bytes, _Lease] = {}
 
     def handle(self, packet: Packet) -> Packet | None:
         if not packet.haslayer(BOOTP) or not packet.haslayer(DHCP):
@@ -22,26 +69,108 @@ class MockDhcpServer:
         if request.op != 1 or request.htype != 1 or request.hlen != 6:
             return None
 
+        now = self._clock()
+        self._expire_records(now)
+        client_mac = bytes(request.chaddr)[:6]
+        transaction_id = request.xid
+
         message_type = self._get_option(packet[DHCP].options, "message-type")
         if message_type == "discover":
             message_type = 1
         elif message_type == "request":
             message_type = 3
+
         if message_type == 1:
-            return self._reply(request, 2, self.offered_address)
+            return self._handle_discover(request, client_mac, transaction_id, now)
         if message_type == 3:
-            return self._handle_request(request, packet[DHCP].options)
+            return self._handle_request(
+                request,
+                packet[DHCP].options,
+                client_mac,
+                transaction_id,
+                now,
+            )
         return None
 
-    def _handle_request(self, request: Packet, options: list) -> Packet:
+    def _handle_discover(
+        self,
+        request: Packet,
+        client_mac: bytes,
+        transaction_id: int,
+        now: float,
+    ) -> Packet | None:
+        self._remove_offers_for_client(client_mac)
+
+        lease = self._leases.get(client_mac)
+        if lease is not None:
+            address = lease.address
+        else:
+            reserved = {
+                offer.address
+                for offer in self._offers.values()
+            }
+            leased = {active.address for active in self._leases.values()}
+            address = next(
+                (
+                    candidate
+                    for candidate in self.address_pool
+                    if candidate not in reserved and candidate not in leased
+                ),
+                None,
+            )
+
+        if address is None:
+            return None
+
+        self._offers[(client_mac, transaction_id)] = _Offer(
+            address=address,
+            expires_at=now + self.offer_timeout,
+        )
+        return self._reply(request, 2, address)
+
+    def _handle_request(
+        self,
+        request: Packet,
+        options: list,
+        client_mac: bytes,
+        transaction_id: int,
+        now: float,
+    ) -> Packet:
         requested_address = self._get_option(options, "requested_addr")
         requested_server = self._get_option(options, "server_id")
-        if (
-            requested_address != self.offered_address
-            or requested_server != self.server_id
-        ):
+        offer = self._offers.get((client_mac, transaction_id))
+        lease = self._leases.get(client_mac)
+
+        matches_offer = offer is not None and offer.address == requested_address
+        matches_lease = lease is not None and lease.address == requested_address
+        if requested_server != self.server_id or not (matches_offer or matches_lease):
             return self._reply(request, 6, "0.0.0.0", include_lease=False)
-        return self._reply(request, 5, self.offered_address)
+
+        self._remove_offers_for_client(client_mac)
+        self._leases[client_mac] = _Lease(
+            address=requested_address,
+            expires_at=now + self.lease_time,
+        )
+        return self._reply(request, 5, requested_address)
+
+    def _expire_records(self, now: float) -> None:
+        self._offers = {
+            key: offer
+            for key, offer in self._offers.items()
+            if offer.expires_at > now
+        }
+        self._leases = {
+            client_mac: lease
+            for client_mac, lease in self._leases.items()
+            if lease.expires_at > now
+        }
+
+    def _remove_offers_for_client(self, client_mac: bytes) -> None:
+        self._offers = {
+            key: offer
+            for key, offer in self._offers.items()
+            if key[0] != client_mac
+        }
 
     def _reply(
         self,

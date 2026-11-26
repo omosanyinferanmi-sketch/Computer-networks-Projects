@@ -19,6 +19,17 @@ class InMemoryTransport:
         return self.server.handle(packet)
 
 
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
 class MockDhcpServerTests(unittest.TestCase):
     def setUp(self) -> None:
         self.server = MockDhcpServer()
@@ -30,7 +41,7 @@ class MockDhcpServerTests(unittest.TestCase):
 
         self.assertEqual(lease.address, "192.0.2.10")
         self.assertEqual(lease.server_id, "192.0.2.1")
-        self.assertEqual(lease.lease_time, 3600)
+        self.assertEqual(lease.lease_time, self.server.lease_time)
         self.assertEqual(client.state.name, DhcpState.BOUND.name)
 
     def test_discover_receives_matching_offer(self):
@@ -61,6 +72,74 @@ class MockDhcpServerTests(unittest.TestCase):
         packet = BOOTP(op=1, xid=XID)
 
         self.assertIsNone(self.server.handle(packet))
+
+    def test_server_allocates_different_addresses_to_different_clients(self):
+        first_offer = self.server.handle(
+            create_discover_packet(CLIENT_MAC, XID)
+        )
+        second_offer = self.server.handle(
+            create_discover_packet("02:00:00:00:00:02", XID + 1)
+        )
+
+        self.assertEqual(first_offer[BOOTP].yiaddr, "192.0.2.10")
+        self.assertEqual(second_offer[BOOTP].yiaddr, "192.0.2.11")
+
+    def test_server_reuses_existing_client_lease(self):
+        client = DhcpClient(InMemoryTransport(self.server), CLIENT_MAC, XID)
+        first_lease = client.acquire_lease()
+
+        offer = self.server.handle(
+            create_discover_packet(CLIENT_MAC, XID + 1)
+        )
+
+        self.assertEqual(offer[BOOTP].yiaddr, first_lease.address)
+
+    def test_pool_exhaustion_returns_no_offer(self):
+        server = MockDhcpServer(address_pool=("192.0.2.10",))
+
+        first_offer = server.handle(create_discover_packet(CLIENT_MAC, XID))
+        second_offer = server.handle(
+            create_discover_packet("02:00:00:00:00:02", XID + 1)
+        )
+
+        self.assertIsNotNone(first_offer)
+        self.assertIsNone(second_offer)
+
+    def test_expired_lease_returns_address_to_pool(self):
+        clock = FakeClock()
+        server = MockDhcpServer(
+            address_pool=("192.0.2.10",),
+            lease_time=30,
+            clock=clock,
+        )
+        client = DhcpClient(InMemoryTransport(server), CLIENT_MAC, XID)
+        client.acquire_lease()
+
+        clock.advance(31)
+        offer = server.handle(
+            create_discover_packet("02:00:00:00:00:02", XID + 1)
+        )
+
+        self.assertIsNotNone(offer)
+        self.assertEqual(offer[BOOTP].yiaddr, "192.0.2.10")
+
+    def test_expired_offer_returns_address_to_pool(self):
+        clock = FakeClock()
+        server = MockDhcpServer(
+            address_pool=("192.0.2.10",),
+            offer_timeout=5,
+            clock=clock,
+        )
+        first_offer = server.handle(create_discover_packet(CLIENT_MAC, XID))
+        self.assertIsNotNone(first_offer)
+
+        clock.advance(6)
+        second_offer = server.handle(
+            create_discover_packet("02:00:00:00:00:02", XID + 1)
+        )
+
+        self.assertIsNotNone(second_offer)
+        self.assertEqual(second_offer[BOOTP].yiaddr, "192.0.2.10")
 
 
 if __name__ == "__main__":
