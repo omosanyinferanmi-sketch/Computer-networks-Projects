@@ -82,8 +82,8 @@ def main() -> None:
     parser.add_argument(
         "--lease-time",
         type=int,
-        default=30,
-        help="lease duration in seconds (default: 30)",
+        default=40,
+        help="lease duration in seconds (default: 40)",
     )
     parser.add_argument("--port", type=int, default=_DEFAULT_PORT)
     args = parser.parse_args()

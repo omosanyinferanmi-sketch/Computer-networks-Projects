@@ -24,12 +24,8 @@ class MockDhcpServer:
     def __init__(
         self,
         server_id: str = "192.0.2.1",
-        address_pool: tuple[str, ...] = (
-            "192.0.2.10",
-            "192.0.2.11",
-            "192.0.2.12",
-        ),
-        lease_time: int = 30,
+        address_pool: tuple[str, ...] = ("192.0.2.10", "192.0.2.11", "192.0.2.12", "192.0.2.13"),
+        lease_time: int = 40,
         offer_timeout: float = 60,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:

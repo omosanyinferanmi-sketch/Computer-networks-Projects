@@ -62,7 +62,7 @@ Run the mock-server demo in two PowerShell terminals. In terminal 1, start the
 server:
 
 ```powershell
-python -m dhcp_client.mock_server --lease-time 30 --pool 192.0.2.10 192.0.2.11 192.0.2.12
+python -m dhcp_client.mock_server --lease-time 40 --pool 192.0.2.10 192.0.2.11 192.0.2.12 192.0.2.13
 ```
 
 Start exactly one server and leave that terminal running. On Windows, it
