@@ -1,56 +1,80 @@
-# DHCP Client Project Steps
+# DHCP Client MVP: Setup and Demo
 
-This guide takes the Python DHCP client from environment setup through implementation and verification.
+This project demonstrates DHCP lease negotiation with a mock server. Live
+network access, DHCP broadcasts, and `SOCK_RAW` are not required.
 
-## 1. Check requirements and environment
+## 1. Set up Python
 
-- Confirm the required Python version, Windows version, expected demo, and what the assignment means by “raw socket.”
-- Identify an authorized network or isolated lab for live broadcasts. Do not test on a shared network without permission.
+From the project root in PowerShell:
 
-## 2. Set up Python in VS Code
+```powershell
+py --version
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e .
+```
 
-- Check Python with `py --version`.
-- Create a virtual environment from the project root with `py -m venv .venv`.
-- Activate it in PowerShell with `\.venv\Scripts\Activate.ps1`.
-- Select `.venv` as the VS Code Python interpreter.
-- Start with Python's standard library; use `unittest` unless the rubric requires another test framework.
+## 2. Run the tests
 
-## 3. Establish the package and test baseline
+```powershell
+python -m unittest discover -s tests -v
+```
 
-- Keep implementation in `src/dhcp_client/` and tests in `tests/`.
-- Add project metadata and a documented test command.
-- Verify the package imports and the initial tests run before adding networking.
+Tests use fake transports, the in-memory server, and localhost UDP. They do not
+send DHCP traffic to a physical network.
 
-## 4. Define DHCP message structures
+## 3. Run the terminal mock demo
 
-- Specify the BOOTP/DHCP header, magic cookie, transaction ID, client hardware address, broadcast flag, message type, and options.
-- Define how Offer details and lease information will be represented.
+Open two PowerShell terminals in the project root. Start the server in the
+first terminal and leave it running:
 
-## 5. Build and test packet handling
+```powershell
+python -m dhcp_client.mock_server --lease-time 40 --pool-start 192.0.2.10 --pool-end 192.0.2.20
+```
 
-- Implement DHCP Discover construction, Offer parsing, Request construction, and ACK/NAK parsing.
-- Test valid packets, malformed or truncated options, unexpected message types, and mismatched transaction IDs offline.
+The range endpoints are inclusive, giving the mock server 11 addresses to
+assign. Change the start or end options to configure a different range.
 
-## 6. Implement the DORA state machine
+Run a client in the second terminal:
 
-- Model Discover → Offer → Request → ACK explicitly.
-- Request only an acceptable Offer, and report a lease only after receiving a matching ACK.
-- Test success, NAK, invalid response, and timeout using a fake transport.
+```powershell
+python -m dhcp_client.mock_client
+```
 
-## 7. Add the socket transport
+Each client run uses a generated MAC address. The single running server holds
+leases in memory and allocates different pool addresses to different clients.
+If the pool is full, a client waits and retries until a lease expires. Stop
+the server with Ctrl+C; its lease records are cleared.
 
-- DHCP normally carries a crafted DHCP payload over UDP, with client port 68 and server port 67; broadcast sending requires `SO_BROADCAST`.
-- Make interface selection, timeout, and socket mode explicit.
-- If the rubric literally requires `SOCK_RAW`, isolate that path and verify Windows privilege and platform constraints before relying on it.
+The terminal server is bound to `127.0.0.1`. It does not provide DHCP to other
+devices on the network.
 
-## 8. Add a safe live-run command
+## 4. Run the desktop GUI
 
-- Make broadcasting opt-in and display the selected interface before sending.
-- Show DORA progress and received lease details.
-- Keep the tool report-only: it must not change the computer's IP, routes, or DNS settings.
+```powershell
+python -m dhcp_client.gui
+```
 
-## 9. Verify and document
+Use **Request lease** to simulate Discover → Offer → Request → ACK. The GUI
+shows available addresses and active leases with client MAC, assigned IP, and
+remaining lease time. Its server is in memory and resets when the window
+closes.
 
-- Run offline tests first, then test the full exchange in an authorized isolated environment.
-- Verify broadcast behavior, ports, interface, Offer/ACK matching, timeout/NAK handling, and report-only behavior.
-- Document setup, Windows permissions, run/test commands, limitations, and demo steps in `README.md` or `docs/`.
+## 5. Scope and safety
+
+- The GUI uses the in-memory mock server; it opens no network socket.
+- The terminal mock demo uses localhost UDP only.
+- Neither demo changes the host IP address, routes, or DNS configuration.
+- Wireshark on a physical adapter will not see a DHCP broadcast from these
+  demos. Loopback UDP capture, if used, is optional and is not an MVP criterion.
+- The live broadcast transport in `client.py` and any `SOCK_RAW` work are
+  outside the revised project requirements; do not use that entry point for
+  the MVP demo.
+
+## 6. MVP completion check
+
+- [x] All tests pass.
+- [x] The terminal mock server/client complete DORA and allocate from the pool.
+- [x] The GUI requests a lease and displays updated pool/lease state.
+- [x] Documentation makes clear that leases are simulated and not applied to
+      host networking.

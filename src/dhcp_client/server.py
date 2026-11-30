@@ -18,30 +18,49 @@ class _Lease:
     expires_at: float
 
 
+@dataclass(frozen=True)
+class DhcpLeaseRecord:
+    client_mac: str
+    address: str
+    seconds_remaining: int
+
+
 class MockDhcpServer:
-    """Manage a temporary DHCP address pool in memory for offline tests."""
+    """Manage a temporary DHCP address range and leases in memory."""
 
     def __init__(
         self,
         server_id: str = "192.0.2.1",
-        address_pool: tuple[str, ...] = (
-            "192.0.2.10",
-            "192.0.2.11",
-            "192.0.2.12",
-        ),
-        lease_time: int = 30,
+        address_pool: tuple[str, ...] | None = None,
+        lease_time: int = 40,
         offer_timeout: float = 60,
         clock: Callable[[], float] = time.monotonic,
+        pool_start: str = "192.0.2.10",
+        pool_end: str = "192.0.2.20",
     ) -> None:
         self.server_id = str(IPv4Address(server_id))
         if lease_time <= 0:
             raise ValueError("lease_time must be positive")
         if offer_timeout <= 0:
             raise ValueError("offer_timeout must be positive")
-        if not address_pool:
-            raise ValueError("address_pool must contain at least one address")
 
-        normalized_pool = tuple(str(IPv4Address(address)) for address in address_pool)
+        if address_pool is None:
+            first_address = IPv4Address(pool_start)
+            last_address = IPv4Address(pool_end)
+            if first_address > last_address:
+                raise ValueError("pool_start must not be greater than pool_end")
+            pool_size = int(last_address) - int(first_address) + 1
+            if pool_size > 65536:
+                raise ValueError("address range must not contain more than 65536 addresses")
+            normalized_pool = tuple(
+                str(IPv4Address(address))
+                for address in range(int(first_address), int(last_address) + 1)
+            )
+        else:
+            if not address_pool:
+                raise ValueError("address_pool must contain at least one address")
+            normalized_pool = tuple(str(IPv4Address(address)) for address in address_pool)
+
         if len(set(normalized_pool)) != len(normalized_pool):
             raise ValueError("address_pool must not contain duplicate addresses")
         if self.server_id in normalized_pool:
@@ -60,6 +79,19 @@ class MockDhcpServer:
         self._clock = clock
         self._offers: dict[tuple[bytes, int], _Offer] = {}
         self._leases: dict[bytes, _Lease] = {}
+
+    def active_leases(self) -> tuple[DhcpLeaseRecord, ...]:
+        now = self._clock()
+        self._expire_records(now)
+        records = (
+            DhcpLeaseRecord(
+                client_mac=":".join(f"{part:02x}" for part in client_mac),
+                address=lease.address,
+                seconds_remaining=max(0, int(lease.expires_at - now + 0.999)),
+            )
+            for client_mac, lease in self._leases.items()
+        )
+        return tuple(sorted(records, key=lambda lease: lease.address))
 
     def handle(self, packet: Packet) -> Packet | None:
         if not packet.haslayer(BOOTP) or not packet.haslayer(DHCP):

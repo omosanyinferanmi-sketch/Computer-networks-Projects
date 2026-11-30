@@ -41,7 +41,7 @@ class MockClientTests(unittest.TestCase):
         create_socket.assert_not_called()
         self.assertEqual(lease.address, "192.0.2.21")
         self.assertEqual(lease.server_id, "192.0.2.1")
-        self.assertEqual(lease.lease_time, 30)
+        self.assertEqual(lease.lease_time, 40)
 
     def test_localhost_udp_client_completes_dora_with_persistent_server(self):
         server = MockDhcpServer(

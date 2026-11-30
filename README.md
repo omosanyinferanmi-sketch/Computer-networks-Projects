@@ -1,8 +1,9 @@
 # DHCP Client Simulation
 
-A Python DHCP client project that constructs and parses DHCP packets, runs the
-Discover → Offer → Request → ACK exchange, and reports a lease without applying
-network settings to the host computer.
+A Python DHCP simulation that exercises the Discover → Offer → Request → ACK
+exchange using an in-memory server, a localhost-only terminal demo, and a
+Tkinter desktop frontend. The MVP does not require or perform DHCP exchanges
+with a live network and never applies lease settings to the host computer.
 
 ## Current implementation
 
@@ -13,21 +14,21 @@ network settings to the host computer.
   required. A matching DHCP NAK is detected explicitly.
 - The client has INIT, SELECTING, REQUESTING, BOUND, and FAILED states and
   reports a lease only after a matching ACK.
-- The exchange uses an injectable transport interface. A fake transport
-  supports offline DORA tests; the live adapter sends BOOTP/DHCP payloads over
-  an IPv4 UDP socket with `SO_BROADCAST`, bound to client port 68 and sent to
-  broadcast address `255.255.255.255` on server port 67.
+- The client uses an injectable transport interface. Tests and the GUI connect
+  to the in-memory server; the optional terminal mock-server demo uses UDP on
+  localhost and does not send DHCP broadcasts.
 - The in-memory mock server allocates addresses from a configurable pool,
   tracks pending offers and leases by client MAC, and reuses addresses after
-  offer or lease expiration. Its records exist only for the lifetime of the
+  offer or lease expiration. Its default inclusive pool range is
+  `192.0.2.10`–`192.0.2.20`. Its records exist only for the lifetime of the
   server object.
 - The client does not configure the host's address, routes, or DNS settings.
 
-The current packet, state-machine, UDP transport, and mock-server implementation
-has 36 passing unit tests covering packet construction, valid and invalid
-replies, DORA success, timeout/NAK behavior, pool allocation, pool exhaustion,
-and offer/lease expiration. The isolated mock-client demo uses UDP on localhost
-only; it does not send DHCP traffic onto the network.
+The current packet, state-machine, mock-server, and GUI implementation has 42
+passing unit tests covering packet construction, valid and invalid replies,
+DORA success, timeout/NAK behavior, range-based pool allocation, pool
+exhaustion, offer/lease expiration, and GUI lease-pool logic. Tests and mock
+demos do not send DHCP traffic to a live network.
 
 ## Project layout
 
@@ -35,12 +36,14 @@ only; it does not send DHCP traffic onto the network.
 Project Scope/             Assignment brief and implementation plan
 src/dhcp_client/
   client.py                Client state machine and UDP broadcast transport
+  gui.py                   Tkinter desktop lease-pool simulator
   mock_client.py           Terminal client with pool-full retry behavior
   mock_server.py           Localhost-only UDP mock-server runner
   packet.py                DHCP packet construction and reply validation
   server.py                In-memory mock server for offline DORA tests
 tests/
   test_client.py           Fake-transport state-machine tests
+  test_gui.py              GUI simulation and lease-pool logic tests
   test_mock_client.py      Localhost mock client/server tests
   test_packet.py           Offline packet construction and parsing tests
   test_server.py           In-memory server/client DORA tests
@@ -62,8 +65,11 @@ Run the mock-server demo in two PowerShell terminals. In terminal 1, start the
 server:
 
 ```powershell
-python -m dhcp_client.mock_server --lease-time 40 --pool 192.0.2.10 192.0.2.11 192.0.2.12
+python -m dhcp_client.mock_server --lease-time 40 --pool-start 192.0.2.10 --pool-end 192.0.2.20
 ```
+
+The range endpoints are inclusive, so the default pool contains 11 addresses.
+Use `--pool-start` and `--pool-end` to choose another range.
 
 Start exactly one server and leave that terminal running. On Windows, it
 exclusively reserves its localhost UDP port so a second server cannot silently
@@ -76,6 +82,17 @@ In terminal 2, run a client:
 ```powershell
 python -m dhcp_client.mock_client
 ```
+
+Launch the desktop frontend:
+
+```powershell
+python -m dhcp_client.gui
+```
+
+The GUI shows pool addresses and current leases, including client MAC, assigned
+address, and remaining lease time. **Request lease** simulates Discover → Offer
+→ Request → ACK; **Refresh** updates the view. Leases are held in memory while
+the window is open and reset when it closes.
 
 Run the client in another terminal while the first lease is active. Each run
 uses a newly generated client MAC address, and the single running server will
@@ -93,38 +110,40 @@ need to inspect these local test datagrams. Since the ports are nonstandard,
 Wireshark may display them as UDP rather than decode them as DHCP. This demo
 does not validate live DHCP or `SOCK_RAW`.
 
-## Live networking status and safety
+### Frontend technology stack
 
-The DORA state machine and UDP broadcast transport are implemented and tested
-offline with mocked sockets. The transport enables `SO_BROADCAST`, binds to
-UDP port 68, and sends to broadcast UDP port 67. It does not yet select a
-network interface, and live behavior has not been validated. On Windows, the
-operating system's DHCP client may already be using port 68, preventing this
-program from binding to it. Confirm the course's raw-socket requirement
-separately: this transport uses `SOCK_DGRAM`, not `SOCK_RAW`. Do not treat it as
-a validated or portable live-demo solution until tested in the intended
-authorized lab environment.
+- **Language/runtime:** Python 3
+- **GUI toolkit:** Tkinter with `ttk` widgets (Python standard library; no
+  frontend package installation required)
+- **Simulation logic:** existing `DhcpClient`, Scapy DHCP/BOOTP packet models,
+  and the in-memory `MockDhcpServer`
 
-`src/dhcp_client/server.py` contains the in-memory address-pool/lease logic.
-`src/dhcp_client/mock_server.py` exposes it through localhost UDP for the
-terminal demo. The server is deliberately restricted to `127.0.0.1`; do not
-change it to listen on a network interface or broadcast domain.
+The desktop frontend calls the in-memory server directly. It does not open a
+socket, broadcast DHCP, alter host network settings, or produce Wireshark
+traffic.
 
-The current `client.py` main guard starts the live exchange when the module is
-run directly. Until the opt-in command-line flow is implemented, do not run it
-on a shared or unauthorized network. DHCP broadcasts should only be tested in
-an isolated lab or on a network for which you have explicit authorization.
-The program is intended to report a lease only; it must never apply network
-configuration to the host.
+## Scope and safety
 
-## Remaining work by person
+Live-network DHCP is outside the revised project requirements and is not part
+of the MVP. `client.py` retains an optional UDP broadcast transport for
+development, but it is not required, validated, or used by the mock demos.
+Running that live entry point may send DHCP broadcasts; do not use it as the
+project demo.
 
-| Owner | Remaining work | Completion evidence |
-|---|---|---|
-| If you are Emmanuel | Confirm the assignment's exact requirements for “raw socket,” supported OS, and demo environment. Validate the UDP transport's port-68 binding and interface behavior in the intended environment; implement explicit interface selection if required. Add or refine transport handling for any platform-specific requirements, then validate the live exchange in an authorized isolated environment. | Rubric requirements recorded; mocked transport tests pass; authorized demo verifies Discover → Offer → Request → ACK and the selected interface/ports. |
-| If you Asiwaju | Add a safe, clearly opt-in CLI that shows the selected interface and DORA progress and reports errors without changing host networking. Extend lease reporting/parsing for optional subnet mask, router, and DNS details when provided. Add client tests for invalid Offer and ACK/Offer mismatch, update this README with final setup/run/platform instructions and limitations, and prepare the submission/demo checklist. Coordinate the CLI with Emmanuel's transport options. | CLI does not broadcast by default; offline tests pass; README supports a fresh setup and authorized demo; final checklist matches the course rubric. |
+The project demo is the Tkinter GUI or localhost mock client/server. The
+terminal mock server is restricted to `127.0.0.1`, and the GUI uses the
+in-memory server directly. Neither demo configures host network settings.
+Do not change the mock server to listen on a network interface or broadcast
+domain.
 
-Emmanuel's transport interface/options should be agreed with Asiwaju before
-the CLI integration. Both owners should check the final behavior against
-`Project Scope/DHCP Client Simulation.pdf`; the course rubric takes precedence
-over this project checklist.
+## MVP acceptance checklist
+
+- [x] Build and parse DHCP Discover, Offer, Request, ACK, and NAK packets.
+- [x] Exercise DORA transitions against a controllable mock server.
+- [x] Allocate and expire leases from an in-memory address pool.
+- [x] Provide a localhost terminal demo and a Tkinter lease-pool GUI.
+- [x] Verify behavior using offline/unit tests without requiring a live DHCP
+  server or network access.
+
+Live-network transport, `SOCK_RAW`, and live DHCP packet capture are deferred
+and are not MVP acceptance criteria under the revised requirements.
