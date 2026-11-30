@@ -41,7 +41,8 @@ system.
 
 ### 3. In-memory mock server and lease pool
 
-- Allocate unique addresses from a configured pool.
+- Allocate unique addresses from a configurable inclusive IPv4 range; default
+  to `192.0.2.10` through `192.0.2.20`.
 - Track offers and active leases by client MAC.
 - Release addresses after lease expiration and report pool exhaustion.
 - Keep state in memory; it resets when the server instance exits.

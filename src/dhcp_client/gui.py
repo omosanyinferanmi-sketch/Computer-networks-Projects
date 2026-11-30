@@ -22,7 +22,7 @@ class InMemoryDhcpTransport:
     def exchange(self, packet: Packet, timeout: float) -> Packet | None:
         reply = self.server.handle(packet)
         if reply is None and self._message_type(packet) in (1, "discover"):
-            raise DhcpPoolExhausted("All addresses in the mock pool are in use.")
+            raise DhcpPoolExhausted("All addresses are in use.")
         return reply
 
     @staticmethod
@@ -49,7 +49,7 @@ class DhcpPoolWindow:
         self.root.minsize(640, 420)
 
         self.status_var = tk.StringVar(
-            value="Ready. Request a simulated lease from the pool."
+            value="Ready. Request a lease."
         )
         self._build_widgets()
         self.refresh()
@@ -61,7 +61,7 @@ class DhcpPoolWindow:
 
         ttk.Label(
             container,
-            text="DHCP Lease Pool Simulator",
+            text="DHCP Simulation",
             font=("Segoe UI", 19, "bold"),
         ).pack(anchor=tk.W)
         ttk.Label(

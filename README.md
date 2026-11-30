@@ -19,15 +19,16 @@ with a live network and never applies lease settings to the host computer.
   localhost and does not send DHCP broadcasts.
 - The in-memory mock server allocates addresses from a configurable pool,
   tracks pending offers and leases by client MAC, and reuses addresses after
-  offer or lease expiration. Its records exist only for the lifetime of the
+  offer or lease expiration. Its default inclusive pool range is
+  `192.0.2.10`–`192.0.2.20`. Its records exist only for the lifetime of the
   server object.
 - The client does not configure the host's address, routes, or DNS settings.
 
-The current packet, state-machine, mock-server, and GUI implementation has 39
+The current packet, state-machine, mock-server, and GUI implementation has 42
 passing unit tests covering packet construction, valid and invalid replies,
-DORA success, timeout/NAK behavior, pool allocation, pool exhaustion,
-offer/lease expiration, and GUI lease-pool logic. Tests and mock demos do not
-send DHCP traffic to a live network.
+DORA success, timeout/NAK behavior, range-based pool allocation, pool
+exhaustion, offer/lease expiration, and GUI lease-pool logic. Tests and mock
+demos do not send DHCP traffic to a live network.
 
 ## Project layout
 
@@ -64,8 +65,11 @@ Run the mock-server demo in two PowerShell terminals. In terminal 1, start the
 server:
 
 ```powershell
-python -m dhcp_client.mock_server --lease-time 40 --pool 192.0.2.10 192.0.2.11 192.0.2.12 192.0.2.13
+python -m dhcp_client.mock_server --lease-time 40 --pool-start 192.0.2.10 --pool-end 192.0.2.20
 ```
+
+The range endpoints are inclusive, so the default pool contains 11 addresses.
+Use `--pool-start` and `--pool-end` to choose another range.
 
 Start exactly one server and leave that terminal running. On Windows, it
 exclusively reserves its localhost UDP port so a second server cannot silently

@@ -74,10 +74,14 @@ def main() -> None:
         description="Run a localhost-only DHCP mock server for the terminal demo."
     )
     parser.add_argument(
-        "--pool",
-        nargs="+",
-        default=["192.0.2.10", "192.0.2.11", "192.0.2.12", "192.0.2.13"],
-        help="IPv4 addresses available to the mock server",
+        "--pool-start",
+        default="192.0.2.10",
+        help="first IPv4 address in the inclusive allocation range",
+    )
+    parser.add_argument(
+        "--pool-end",
+        default="192.0.2.20",
+        help="last IPv4 address in the inclusive allocation range",
     )
     parser.add_argument(
         "--lease-time",
@@ -90,8 +94,9 @@ def main() -> None:
 
     server = LocalMockDhcpServer(
         server=MockDhcpServer(
-            address_pool=tuple(args.pool),
             lease_time=args.lease_time,
+            pool_start=args.pool_start,
+            pool_end=args.pool_end,
         ),
         port=args.port,
     )

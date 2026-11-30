@@ -29,8 +29,11 @@ Open two PowerShell terminals in the project root. Start the server in the
 first terminal and leave it running:
 
 ```powershell
-python -m dhcp_client.mock_server --lease-time 40 --pool 192.0.2.10 192.0.2.11 192.0.2.12 192.0.2.13
+python -m dhcp_client.mock_server --lease-time 40 --pool-start 192.0.2.10 --pool-end 192.0.2.20
 ```
+
+The range endpoints are inclusive, giving the mock server 11 addresses to
+assign. Change the start or end options to configure a different range.
 
 Run a client in the second terminal:
 

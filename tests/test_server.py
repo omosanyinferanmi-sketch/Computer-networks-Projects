@@ -55,6 +55,36 @@ class MockDhcpServerTests(unittest.TestCase):
         self.assertEqual(offer[BOOTP].yiaddr, "192.0.2.10")
         self.assertEqual(offer[DHCP].options[0], ("message-type", 2))
 
+    def test_default_pool_includes_both_range_endpoints(self):
+        self.assertEqual(self.server.address_pool[0], "192.0.2.10")
+        self.assertEqual(self.server.address_pool[-1], "192.0.2.20")
+        self.assertEqual(len(self.server.address_pool), 11)
+
+    def test_pool_range_allocates_sequentially_through_last_address(self):
+        server = MockDhcpServer(
+            pool_start="192.0.2.18",
+            pool_end="192.0.2.20",
+        )
+        offers = [
+            server.handle(create_discover_packet(
+                f"02:00:00:00:00:{suffix:02x}",
+                XID + suffix,
+            ))
+            for suffix in (1, 2, 3)
+        ]
+
+        self.assertEqual(
+            [offer[BOOTP].yiaddr for offer in offers],
+            ["192.0.2.18", "192.0.2.19", "192.0.2.20"],
+        )
+
+    def test_reversed_pool_range_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "pool_start"):
+            MockDhcpServer(
+                pool_start="192.0.2.20",
+                pool_end="192.0.2.10",
+            )
+
     def test_request_for_unoffered_address_receives_nak(self):
         request = create_request_packet(
             CLIENT_MAC,
