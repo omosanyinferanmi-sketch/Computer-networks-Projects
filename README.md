@@ -24,10 +24,10 @@ network settings to the host computer.
 - The client does not configure the host's address, routes, or DNS settings.
 
 The current packet, state-machine, UDP transport, and mock-server implementation
-has 36 passing unit tests covering packet construction, valid and invalid
+has 39 passing unit tests covering packet construction, valid and invalid
 replies, DORA success, timeout/NAK behavior, pool allocation, pool exhaustion,
-and offer/lease expiration. The isolated mock-client demo uses UDP on localhost
-only; it does not send DHCP traffic onto the network.
+offer/lease expiration, and GUI lease-pool logic. The isolated mock-client demo
+uses UDP on localhost only; it does not send DHCP traffic onto the network.
 
 ## Project layout
 
@@ -35,12 +35,14 @@ only; it does not send DHCP traffic onto the network.
 Project Scope/             Assignment brief and implementation plan
 src/dhcp_client/
   client.py                Client state machine and UDP broadcast transport
+  gui.py                   Tkinter desktop lease-pool simulator
   mock_client.py           Terminal client with pool-full retry behavior
   mock_server.py           Localhost-only UDP mock-server runner
   packet.py                DHCP packet construction and reply validation
   server.py                In-memory mock server for offline DORA tests
 tests/
   test_client.py           Fake-transport state-machine tests
+  test_gui.py              GUI simulation and lease-pool logic tests
   test_mock_client.py      Localhost mock client/server tests
   test_packet.py           Offline packet construction and parsing tests
   test_server.py           In-memory server/client DORA tests
@@ -77,6 +79,17 @@ In terminal 2, run a client:
 python -m dhcp_client.mock_client
 ```
 
+Launch the desktop frontend:
+
+```powershell
+python -m dhcp_client.gui
+```
+
+The GUI shows pool addresses and current leases, including client MAC, assigned
+address, and remaining lease time. **Request lease** simulates Discover → Offer
+→ Request → ACK; **Refresh** updates the view. Leases are held in memory while
+the window is open and reset when it closes.
+
 Run the client in another terminal while the first lease is active. Each run
 uses a newly generated client MAC address, and the single running server will
 retain the first lease and assign another free pool address.
@@ -92,6 +105,18 @@ Because traffic is loopback-only, capture on the Npcap loopback adapter if you
 need to inspect these local test datagrams. Since the ports are nonstandard,
 Wireshark may display them as UDP rather than decode them as DHCP. This demo
 does not validate live DHCP or `SOCK_RAW`.
+
+### Frontend technology stack
+
+- **Language/runtime:** Python 3
+- **GUI toolkit:** Tkinter with `ttk` widgets (Python standard library; no
+  frontend package installation required)
+- **Simulation logic:** existing `DhcpClient`, Scapy DHCP/BOOTP packet models,
+  and the in-memory `MockDhcpServer`
+
+The desktop frontend calls the in-memory server directly. It does not open a
+socket, broadcast DHCP, alter host network settings, or produce Wireshark
+traffic.
 
 ## Live networking status and safety
 
