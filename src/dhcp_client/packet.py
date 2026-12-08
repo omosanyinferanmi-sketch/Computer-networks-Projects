@@ -6,6 +6,7 @@ _INVALID_MAC_MESSAGE = "client_mac must be a valid six-byte MAC address"
 
 
 def _bootp_packet(client_mac: str, xid: int) -> Packet:
+    """This builds the shared Ethernet, IP, UDP, and BOOTP packet layers."""
     parts = client_mac.split(":")
     if len(parts) != 6 or any(len(part) != 2 for part in parts):
         raise ValueError(_INVALID_MAC_MESSAGE)
@@ -29,24 +30,27 @@ def _bootp_packet(client_mac: str, xid: int) -> Packet:
             htype=1,
             hlen=6,
             xid=xid,
-            flags=0x8000,  # Ask the server to broadcast its reply.
+            flags=0x8000,  # This asks the server to broadcast its reply.
             chaddr=mac_bytes,
         )
     )
 
 
 class PacketValidationErr(ValueError):
-    "This is raised when a DHCP response is invalid for this client exchange"
+    """This indicates that a DHCP response is malformed or invalid for the exchange."""
 
 
 @dataclass(frozen=True)
 class DhcpLeaseInfo:
+    """This stores the address, server, and lease duration returned by DHCP."""
+
     address: str
     server_id: str
     lease_time: int | None
 
 
 def _mac_bytes(client_mac: str) -> bytes:
+    """This converts and validates a colon-separated MAC address."""
     parts = client_mac.split(":")
     if len(parts) != 6 or any(len(part) != 2 for part in parts):
         raise PacketValidationErr(_INVALID_MAC_MESSAGE)
@@ -58,6 +62,7 @@ def _mac_bytes(client_mac: str) -> bytes:
 
 
 def _get_option(options: list, name: str, *, required: bool = True):
+    """This reads one DHCP option and rejects missing or duplicate values."""
     values = [
         option[1]
         for option in options
@@ -80,6 +85,7 @@ def _validate_reply_identity(
     expected_xid: int,
     expected_mac: str,
 ) -> tuple[Packet, list]:
+    """This validates a response packet's identity and transaction context."""
     if not packet.haslayer(BOOTP) or not packet.haslayer(DHCP):
         raise PacketValidationErr("Response must contain BOOTP and DHCP layers")
 
@@ -97,6 +103,7 @@ def _validate_reply_identity(
 
 
 def _ipv4(value: object, field_name: str) -> str:
+    """This validates and normalizes an IPv4 address from a DHCP response."""
     try:
         address = IPv4Address(value)
     except (AddressValueError, TypeError) as ex:
@@ -116,6 +123,7 @@ def _parse_reply(
     expected_message_type: int,
     require_lease_time: bool,
 ) -> DhcpLeaseInfo:
+    """This parses and validates a matching Offer or ACK response."""
     bootp, options = _validate_reply_identity(
         packet,
         expected_xid=expected_xid,
@@ -144,26 +152,29 @@ def _parse_reply(
 
 
 def parse_offer(packet: Packet, *, expected_xid: int, expected_mac: str) -> DhcpLeaseInfo:
+    """This validates and extracts lease fields from a DHCPOFFER packet."""
     return _parse_reply(
         packet,
         expected_xid=expected_xid,
         expected_mac=expected_mac,
-        expected_message_type=2,  # DHCPOFFER
+        expected_message_type=2,  # This identifies a DHCPOFFER response.
         require_lease_time=False,
     )
 
 
 def parse_ack(packet: Packet, *, expected_xid: int, expected_mac: str) -> DhcpLeaseInfo:
+    """This validates and extracts lease fields from a DHCPACK packet."""
     return _parse_reply(
         packet,
         expected_xid=expected_xid,
         expected_mac=expected_mac,
-        expected_message_type=5,  # DHCPACK
+        expected_message_type=5,  # This identifies a DHCPACK response.
         require_lease_time=True,
     )
 
 
 def is_nak(packet: Packet, *, expected_xid: int, expected_mac: str) -> bool:
+    """This identifies a DHCPNAK while verifying that it matches the exchange."""
     _, options = _validate_reply_identity(
         packet,
         expected_xid=expected_xid,
@@ -176,10 +187,11 @@ def is_nak(packet: Packet, *, expected_xid: int, expected_mac: str) -> bool:
 
 
 def create_discover_packet(client_mac: str, xid: int) -> Packet:
+    """This creates a DHCP Discover packet for the supplied client identity."""
     return _bootp_packet(client_mac, xid) / DHCP(
         options=[
             ("message-type", "discover"),
-            ("param_req_list", [1, 3, 6]),  # Subnet mask, router, and DNS.
+            ("param_req_list", [1, 3, 6]),  # This requests the subnet mask, router, and DNS.
             "end",
         ]
     )
@@ -191,6 +203,7 @@ def create_request_packet(
     requested_ip: str,
     server_id: str,
 ) -> Packet:
+    """This creates a DHCP Request containing the selected offer and server."""
     return _bootp_packet(client_mac, xid) / DHCP(
         options=[
             ("message-type", "request"),

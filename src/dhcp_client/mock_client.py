@@ -12,19 +12,21 @@ from .server import MockDhcpServer
 
 
 class MockPoolExhausted(RuntimeError):
-    """Raised when the localhost mock server has no free address."""
+    """This is raised when the localhost mock server has no free address."""
 
 
 class MockUdpSocket(AbstractContextManager["MockUdpSocket"]):
-    """Emulate the UDP socket calls while routing payloads to an in-memory server."""
+    """This emulates UDP socket calls while routing payloads to an in-memory server."""
 
     def __init__(self, server: MockDhcpServer) -> None:
+        """This initializes the test socket with an empty simulated response."""
         self.server = server
         self.bound_address: tuple[str, int] | None = None
         self.broadcast_enabled = False
         self.response: bytes | None = None
 
     def setsockopt(self, level: int, option: int, value: int) -> None:
+        """This records socket options, including whether broadcast is enabled."""
         if (level, option, value) == (
             socket.SOL_SOCKET,
             socket.SO_BROADCAST,
@@ -33,13 +35,16 @@ class MockUdpSocket(AbstractContextManager["MockUdpSocket"]):
             self.broadcast_enabled = True
 
     def settimeout(self, timeout: float | None) -> None:
+        """This validates a configured receive timeout."""
         if timeout is not None and timeout <= 0:
             raise ValueError("timeout must be positive")
 
     def bind(self, address: tuple[str, int]) -> None:
+        """This records the address used to bind this simulated socket."""
         self.bound_address = address
 
     def sendto(self, data: bytes, address: tuple[str, int]) -> int:
+        """This validates a DHCP send and routes its payload to the mock server."""
         if self.bound_address != ("0.0.0.0", 68):
             raise OSError("mock client must bind to UDP port 68 before sending")
         if not self.broadcast_enabled:
@@ -53,14 +58,17 @@ class MockUdpSocket(AbstractContextManager["MockUdpSocket"]):
         return len(data)
 
     def recvfrom(self, buffer_size: int) -> tuple[bytes, tuple[str, int]]:
+        """This returns the mock server's previous reply or simulates a timeout."""
         if self.response is None:
             raise socket.timeout("mock DHCP server did not reply")
         return self.response[:buffer_size], (self.server.server_id, 67)
 
     def __enter__(self) -> "MockUdpSocket":
+        """This returns this socket as a context-manager resource."""
         return self
 
     def __exit__(self, exc_type, exc_value, traceback) -> None:
+        """This performs any cleanup required by the mock socket context."""
         return None
 
 
@@ -70,6 +78,7 @@ def run_mock_client(
     client_mac: str | None = None,
     xid: int | None = None,
 ) -> DhcpLeaseInfo:
+    """This runs a complete DORA exchange against an in-memory mock server."""
     mock_server = server or MockDhcpServer()
     transport = UdpDhcpTransport(
         socket_factory=lambda _family, _socket_type: MockUdpSocket(mock_server)
@@ -83,15 +92,17 @@ def run_mock_client(
 
 
 class LocalMockUdpTransport:
-    """Use localhost UDP to reach a separately running mock-server process."""
+    """This uses localhost UDP to reach a separately running mock-server process."""
 
     def __init__(
         self,
         server_address: tuple[str, int] = (_DEFAULT_HOST, _DEFAULT_PORT),
     ) -> None:
+        """This stores the localhost server address used for UDP exchanges."""
         self.server_address = server_address
 
     def exchange(self, packet: Packet, timeout: float) -> Packet:
+        """This sends one packet to the localhost server and decodes its reply."""
         if not packet.haslayer(BOOTP):
             raise ValueError("DHCP packet must contain a BOOTP layer")
 
@@ -114,6 +125,7 @@ class LocalMockUdpTransport:
 
     @staticmethod
     def _message_type(packet: Packet) -> object | None:
+        """This extracts the DHCP message type from a packet."""
         if not packet.haslayer(DHCP):
             return None
         for option in packet[DHCP].options:
@@ -124,6 +136,7 @@ class LocalMockUdpTransport:
 
 
 def main() -> None:
+    """This runs the interactive localhost mock-client terminal demonstration."""
     print("Starting localhost DHCP mock-client demo.")
     print("This connects only to the mock server on this computer.")
     try:
@@ -146,6 +159,7 @@ def run_local_client_until_lease(
     retry_interval: float = 1,
     sleep=time.sleep,
 ) -> DhcpLeaseInfo:
+    """This retries DORA until the localhost server has an address available."""
     if retry_interval <= 0:
         raise ValueError("retry_interval must be positive")
 

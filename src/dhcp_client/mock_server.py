@@ -11,7 +11,7 @@ _DEFAULT_PORT = 6767
 
 
 class LocalMockDhcpServer:
-    """Serve the in-memory DHCP model over localhost UDP only."""
+    """This serves the in-memory DHCP model over localhost UDP only."""
 
     def __init__(
         self,
@@ -19,12 +19,14 @@ class LocalMockDhcpServer:
         host: str = _DEFAULT_HOST,
         port: int = _DEFAULT_PORT,
     ) -> None:
+        """This binds the loopback server to a configured port and mock lease server."""
         if host != "127.0.0.1":
             raise ValueError("mock DHCP server must bind to localhost")
         self.server = server or MockDhcpServer()
         self.address = (host, port)
 
     def handle_datagram(self, payload: bytes) -> bytes | None:
+        """This decodes one UDP datagram and returns a DHCP or pool-full response."""
         request = BOOTP(payload)
         if not request.haslayer(DHCP):
             return None
@@ -42,6 +44,7 @@ class LocalMockDhcpServer:
         return None
 
     def serve_forever(self) -> None:
+        """This binds the UDP socket and continuously processes incoming datagrams."""
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             self._bind_socket(sock)
             print(f"Mock DHCP server listening on {self.address[0]}:{self.address[1]}")
@@ -53,6 +56,7 @@ class LocalMockDhcpServer:
                 self.serve_once(sock)
 
     def _bind_socket(self, sock: socket.socket) -> None:
+        """This reserves and binds the configured localhost UDP socket exclusively."""
         exclusive_address_use = getattr(socket, "SO_EXCLUSIVEADDRUSE", None)
         if exclusive_address_use is not None:
             sock.setsockopt(
@@ -63,6 +67,7 @@ class LocalMockDhcpServer:
         sock.bind(self.address)
 
     def serve_once(self, sock: socket.socket) -> None:
+        """This receives, handles, and replies to one UDP datagram."""
         payload, client_address = sock.recvfrom(65535)
         response = self.handle_datagram(payload)
         if response is not None:
@@ -70,6 +75,7 @@ class LocalMockDhcpServer:
 
 
 def main() -> None:
+    """This parses command-line settings and starts the localhost mock server."""
     parser = argparse.ArgumentParser(
         description="Run a localhost-only DHCP mock server for the terminal demo."
     )

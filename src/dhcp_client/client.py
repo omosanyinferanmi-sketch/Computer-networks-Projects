@@ -16,19 +16,22 @@ from .packet import (
     parse_offer,
 )
 
-# This func. generates a random MAC address for the client
 def random_mac() -> str:
+    """This generates a locally administered, six-byte Ethernet MAC address."""
     mac = bytearray(secrets.token_bytes(6))
     mac[0] = (mac[0] & 0xFE) | 0x02
     return ":".join(f"{part:02x}" for part in mac)
 
-#This defines the interface of the transport layer for the client side.
 class DhcpTransport(Protocol):
+    """This defines the transport operation required by the DHCP client."""
+
     def exchange(self, packet: Packet, timeout: float) -> Packet | None:
-        """Send one DHCP message and wait for its response."""
+        """This sends one DHCP message and waits for its response."""
 
 
 class DatagramSocket(Protocol):
+    """This describes the socket operations used by UdpDhcpTransport."""
+
     def setsockopt(self, level: int, option: int, value: int) -> None: ...
 
     def settimeout(self, timeout: float | None) -> None: ...
@@ -50,15 +53,17 @@ class DatagramSocket(Protocol):
 
 
 class UdpDhcpTransport:
-    """Send and receive DHCP payloads over UDP sockets."""
+    """This sends DHCP payloads over UDP sockets and receives BOOTP replies."""
 
     def __init__(
         self,
         socket_factory: Callable[[int, int], DatagramSocket] | None = None,
     ) -> None:
+        """This configures a socket factory for broadcasts and test transport injection."""
         self.socket_factory = socket_factory or socket.socket
 
     def exchange(self, packet: Packet, timeout: float) -> Packet | None:
+        """This broadcasts one DHCP packet and returns the received BOOTP reply."""
         if not packet.haslayer(BOOTP) or not packet.haslayer(DHCP):
             raise ValueError("DHCP packet must contain BOOTP and DHCP layers")
         if not packet.haslayer(UDP):
@@ -84,6 +89,8 @@ class UdpDhcpTransport:
 
 
 class DhcpState(Enum):
+    """This represents the stages of the DHCP lease acquisition state machine."""
+
     INIT = auto()
     SELECTING = auto()
     REQUESTING = auto()
@@ -92,10 +99,12 @@ class DhcpState(Enum):
 
 
 class DhcpNakError(RuntimeError):
-    """Raised when the DHCP server rejects the requested address."""
+    """This indicates that the server rejected the client's requested address."""
 
 
 class DhcpClient:
+    """This executes and tracks the Discover, Offer, Request, and ACK exchange."""
+
     def __init__(
         self,
         transport: DhcpTransport,
@@ -103,14 +112,15 @@ class DhcpClient:
         xid: int,
         timeout: float = 5,
     ) -> None:
+        """This initializes a client with an exchange transport and identity."""
         self.transport = transport
         self.client_mac = client_mac
         self.xid = xid
         self.timeout = timeout
         self.state = DhcpState.INIT
 
-    # This method implements the DHCP exchange to acquire a lease. -> The lease is a temporary IP address tied to the device on the network which allows for reuseable addresses
     def acquire_lease(self) -> DhcpLeaseInfo:
+        """This runs one DORA exchange and returns a validated lease."""
         if self.state is not DhcpState.INIT:
             raise RuntimeError("DHCP exchange can only be started once")
 
@@ -161,10 +171,12 @@ class DhcpClient:
 
 
 def send_discover(packet: Packet, timeout: float = 5) -> Packet | None:
+    """This sends a Discover packet using the live UDP transport once."""
     return UdpDhcpTransport().exchange(packet, timeout)
 
 
 def main() -> None:
+    """This runs the optional live-broadcast client demonstration."""
     client_mac = random_mac()
     xid = secrets.randbits(32)
     client = DhcpClient(UdpDhcpTransport(), client_mac, xid)

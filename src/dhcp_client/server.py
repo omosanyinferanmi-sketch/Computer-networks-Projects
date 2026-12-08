@@ -8,25 +8,31 @@ from scapy.all import BOOTP, DHCP, Packet
 
 @dataclass(frozen=True)
 class _Offer:
+    """This tracks a temporarily reserved address and its offer expiry time."""
+
     address: str
     expires_at: float
 
 
 @dataclass(frozen=True)
 class _Lease:
+    """This tracks an active address lease and its expiry time."""
+
     address: str
     expires_at: float
 
 
 @dataclass(frozen=True)
 class DhcpLeaseRecord:
+    """This describes an active lease for display in the GUI or terminal."""
+
     client_mac: str
     address: str
     seconds_remaining: int
 
 
 class MockDhcpServer:
-    """Manage a temporary DHCP address range and leases in memory."""
+    """This manages a temporary DHCP address range and leases in memory."""
 
     def __init__(
         self,
@@ -38,6 +44,7 @@ class MockDhcpServer:
         pool_start: str = "192.0.2.10",
         pool_end: str = "192.0.2.20",
     ) -> None:
+        """This configures an address pool, lease timing, and record storage."""
         self.server_id = str(IPv4Address(server_id))
         if lease_time <= 0:
             raise ValueError("lease_time must be positive")
@@ -81,6 +88,7 @@ class MockDhcpServer:
         self._leases: dict[bytes, _Lease] = {}
 
     def active_leases(self) -> tuple[DhcpLeaseRecord, ...]:
+        """This expires old records and returns current leases with remaining time."""
         now = self._clock()
         self._expire_records(now)
         records = (
@@ -94,6 +102,7 @@ class MockDhcpServer:
         return tuple(sorted(records, key=lambda lease: lease.address))
 
     def handle(self, packet: Packet) -> Packet | None:
+        """This processes Discover or Request packets and returns a simulated reply."""
         if not packet.haslayer(BOOTP) or not packet.haslayer(DHCP):
             return None
 
@@ -131,6 +140,7 @@ class MockDhcpServer:
         transaction_id: int,
         now: float,
     ) -> Packet | None:
+        """This creates an Offer using an existing lease or a free pooled address."""
         self._remove_offers_for_client(client_mac)
 
         lease = self._leases.get(client_mac)
@@ -168,6 +178,7 @@ class MockDhcpServer:
         transaction_id: int,
         now: float,
     ) -> Packet:
+        """This accepts a valid Request as a lease or returns a NAK response."""
         requested_address = self._get_option(options, "requested_addr")
         requested_server = self._get_option(options, "server_id")
         offer = self._offers.get((client_mac, transaction_id))
@@ -186,6 +197,7 @@ class MockDhcpServer:
         return self._reply(request, 5, requested_address)
 
     def _expire_records(self, now: float) -> None:
+        """This removes offers and leases whose expiry times have passed."""
         self._offers = {
             key: offer
             for key, offer in self._offers.items()
@@ -198,6 +210,7 @@ class MockDhcpServer:
         }
 
     def _remove_offers_for_client(self, client_mac: bytes) -> None:
+        """This discards pending offers associated with one client."""
         self._offers = {
             key: offer
             for key, offer in self._offers.items()
@@ -212,6 +225,7 @@ class MockDhcpServer:
         *,
         include_lease: bool = True,
     ) -> Packet:
+        """This builds a BOOTP/DHCP Offer, ACK, or NAK reply."""
         options: list = [
             ("message-type", message_type),
             ("server_id", self.server_id),
@@ -234,6 +248,7 @@ class MockDhcpServer:
 
     @staticmethod
     def _get_option(options: list, name: str) -> object | None:
+        """This reads a named DHCP option from an option list."""
         for option in options:
             if isinstance(option, tuple) and len(option) == 2 and option[0] == name:
                 return option[1]

@@ -145,5 +145,4 @@ domain.
 - [x] Verify behavior using offline/unit tests without requiring a live DHCP
   server or network access.
 
-Live-network transport, `SOCK_RAW`, and live DHCP packet capture are deferred
-and are not MVP acceptance criteria under the revised requirements.
+

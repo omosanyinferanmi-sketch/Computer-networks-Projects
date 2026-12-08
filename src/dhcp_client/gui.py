@@ -10,16 +10,18 @@ from .server import MockDhcpServer
 
 
 class DhcpPoolExhausted(RuntimeError):
-    """Raised when the simulated address pool has no available addresses."""
+    """This indicates that the simulated address pool has no free addresses."""
 
 
 class InMemoryDhcpTransport:
-    """Connect a client directly to the in-memory mock server."""
+    """This routes DHCP packets directly through the in-memory mock server."""
 
     def __init__(self, server: MockDhcpServer) -> None:
+        """This connects the transport to a specific mock server instance."""
         self.server = server
 
     def exchange(self, packet: Packet, timeout: float) -> Packet | None:
+        """This submits one packet and reports the GUI-specific pool exhaustion case."""
         reply = self.server.handle(packet)
         if reply is None and self._message_type(packet) in (1, "discover"):
             raise DhcpPoolExhausted("All addresses are in use.")
@@ -27,6 +29,7 @@ class InMemoryDhcpTransport:
 
     @staticmethod
     def _message_type(packet: Packet) -> object | None:
+        """This extracts the DHCP message type from a packet's option list."""
         if not packet.haslayer(DHCP):
             return None
         for option in packet[DHCP].options:
@@ -37,11 +40,14 @@ class InMemoryDhcpTransport:
 
 
 class DhcpPoolWindow:
+    """This displays the address pool and active leases in a Tkinter window."""
+
     def __init__(
         self,
         root: tk.Tk,
         server: MockDhcpServer | None = None,
     ) -> None:
+        """This initializes the GUI state, widgets, server, and refresh schedule."""
         self.root = root
         self.server = server or MockDhcpServer()
         self.root.title("DHCP Client Simulator")
@@ -56,6 +62,7 @@ class DhcpPoolWindow:
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
     def _build_widgets(self) -> None:
+        """This creates the pool table, lease table, controls, and status labels."""
         container = ttk.Frame(self.root, padding=20)
         container.pack(fill=tk.BOTH, expand=True)
 
@@ -134,6 +141,7 @@ class DhcpPoolWindow:
         ).pack(anchor=tk.W, pady=(12, 0))
 
     def request_lease(self) -> None:
+        """This starts a DORA exchange for a new simulated client and updates status."""
         self.request_button.state(["disabled"])
         self.status_var.set("Running Discover → Offer → Request → ACK...")
         self.root.update_idletasks()
@@ -157,6 +165,7 @@ class DhcpPoolWindow:
             self.refresh()
 
     def refresh(self) -> None:
+        """This refreshes pool availability and active lease information."""
         leases = self.server.active_leases()
         leases_by_address = {lease.address: lease for lease in leases}
 
@@ -186,10 +195,12 @@ class DhcpPoolWindow:
         self.root.after(1000, self.refresh)
 
     def close(self) -> None:
+        """This closes the Tkinter window and releases the GUI resources."""
         self.root.destroy()
 
 
 def main() -> None:
+    """This creates and runs the DHCP pool desktop application."""
     root = tk.Tk()
     DhcpPoolWindow(root)
     root.mainloop()
